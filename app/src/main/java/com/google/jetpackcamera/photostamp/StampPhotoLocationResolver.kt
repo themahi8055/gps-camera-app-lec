@@ -52,7 +52,12 @@ class StampPhotoLocationResolver @Inject constructor(
 ) {
     suspend fun currentLocation(): Location? = withContext(ioContext) {
         if (!hasLocationPermission()) return@withContext null
-        fusedLocation() ?: platformLocationProvider.getOrNull()?.currentLocationOrNull()
+        val platformLocation = if (platformLocationProvider.isPresent) {
+            platformLocationProvider.get().currentLocationOrNull()
+        } else {
+            null
+        }
+        fusedLocation() ?: platformLocation
     }
 
     private fun hasLocationPermission(): Boolean =
@@ -75,7 +80,7 @@ class StampPhotoLocationResolver @Inject constructor(
             val client: FusedLocationProviderClient =
                 LocationServices.getFusedLocationProviderClient(context)
             withTimeout(FUSED_LOCATION_TIMEOUT_MILLIS) {
-                client.getCurrentLocation(Priority.PRIORITY_PASSIVE_LOCATION, null).await()
+                client.getCurrentLocation(Priority.PRIORITY_LOW_POWER, null).await()
                     ?: client.lastLocation.await()
             }
         } catch (cancellation: CancellationException) {

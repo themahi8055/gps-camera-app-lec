@@ -30,6 +30,7 @@ import android.location.Address
 import android.location.Geocoder
 import android.location.Location
 import android.net.Uri
+import android.text.TextPaint
 import android.text.TextUtils
 import android.util.Log
 import android.util.LruCache
@@ -192,13 +193,13 @@ class StampPhotoImagePostProcessor @Inject constructor(
             cardPaint
         )
 
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = BASE_TEXT_SIZE * scale
             typeface = Typeface.DEFAULT_BOLD
             isFakeBoldText = true
         }
-        val detailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val detailPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(DETAIL_ALPHA, 255, 255, 255)
             textSize = BASE_DETAIL_SIZE * scale
         }
@@ -234,7 +235,7 @@ class StampPhotoImagePostProcessor @Inject constructor(
         } else {
             buildString {
                 append(String.format(Locale.US, "%.6f, %.6f", latLon.first, latLon.second))
-                if (location?.hasAltitude == true) {
+                if (location?.hasAltitude() == true) {
                     append(String.format(Locale.US, "  •  %.0f m", location.altitude))
                 } else {
                     val altitude = exif?.getAltitude(Double.NaN)
@@ -335,7 +336,7 @@ class StampPhotoImagePostProcessor @Inject constructor(
         }
     }
 
-    private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String =
+    private fun ellipsize(text: String, paint: TextPaint, maxWidth: Float): String =
         TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString()
 
     private companion object {
