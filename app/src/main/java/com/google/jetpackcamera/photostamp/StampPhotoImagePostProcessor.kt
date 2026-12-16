@@ -50,7 +50,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
@@ -65,7 +65,7 @@ class StampPhotoImagePostProcessor @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settingsRepository: SettingsRepository,
     private val locationResolver: StampPhotoLocationResolver,
-    @IODispatcher private val ioContext: CoroutineContext
+    @IODispatcher private val ioContext: CoroutineDispatcher
 ) : ImagePostProcessor {
     private val mapCache = object : LruCache<String, Bitmap>(MAX_CACHED_MAPS) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / BYTES_PER_KB

@@ -31,7 +31,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -48,7 +48,7 @@ import kotlinx.coroutines.withTimeout
 class StampPhotoLocationResolver @Inject constructor(
     @ApplicationContext private val context: Context,
     private val platformLocationProvider: Optional<LocationProvider>,
-    @IODispatcher private val ioContext: CoroutineContext
+    @IODispatcher private val ioContext: CoroutineDispatcher
 ) {
     suspend fun currentLocation(): Location? = withContext(ioContext) {
         if (!hasLocationPermission()) return@withContext null
