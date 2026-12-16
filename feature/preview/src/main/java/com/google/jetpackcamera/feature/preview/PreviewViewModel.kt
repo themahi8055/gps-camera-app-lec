@@ -200,6 +200,10 @@ class PreviewViewModel @Inject constructor(
     // updates collector.
     private val isLocationEnabled = MutableStateFlow(false)
 
+    // Written only by the settings collector in init; read at capture time and by the location
+    // updates collector. Photo stamping needs a recent fix even when location tagging is off.
+    private val isStampPhotoEnabled = MutableStateFlow(false)
+
     val captureController: CaptureController = CaptureControllerImpl(
         trackedCaptureUiState = trackedCaptureUiState,
         cameraSystemProvider = cameraSystemRepository::getCameraSystem,
@@ -224,7 +228,11 @@ class PreviewViewModel @Inject constructor(
         locationProvider = locationProvider.getOrNull()?.let { provider ->
             object : LocationProvider {
                 override fun getCurrentLocation() =
-                    if (isLocationEnabled.value) provider.getCurrentLocation() else null
+                    if (isLocationEnabled.value || isStampPhotoEnabled.value) {
+                        provider.getCurrentLocation()
+                    } else {
+                        null
+                    }
 
                 override suspend fun runLocationUpdates() {
                     provider.runLocationUpdates()
@@ -267,16 +275,22 @@ class PreviewViewModel @Inject constructor(
     }
 
     /**
-     * Runs [provider] location updates while the preview is active, location tagging is enabled,
-     * and no video recording is active. A change to any of these cancels or restarts the session.
+     * Runs [provider] location updates while the preview is active, location tagging or photo
+     * stamping is enabled, and no video recording is active. A change to any of these cancels or
+     * restarts the session.
      */
     private suspend fun runLocationUpdatesWhileActive(provider: LocationProvider) {
         val isRecording = cameraSystemRepository.currentCameraState.map {
             it.videoRecordingState is VideoRecordingState.Active ||
                 it.videoRecordingState is VideoRecordingState.Starting
         }
-        combine(isPreviewActive, isLocationEnabled, isRecording) { active, enabled, recording ->
-            active && enabled && !recording
+        combine(
+            isPreviewActive,
+            isLocationEnabled,
+            isStampPhotoEnabled,
+            isRecording
+        ) { active, locationEnabled, stampPhotoEnabled, recording ->
+            active && (locationEnabled || stampPhotoEnabled) && !recording
         }
             .distinctUntilChanged()
             .collectLatest { shouldRun ->
@@ -299,9 +313,11 @@ class PreviewViewModel @Inject constructor(
                 var oldCameraAppSettings: CameraAppSettings =
                     cameraSystemRepository.getInitialDefaultCameraAppSettings()
                 isLocationEnabled.value = oldCameraAppSettings.locationEnabled
+                isStampPhotoEnabled.value = oldCameraAppSettings.stampPhotoEnabled
                 settingsRepository.defaultCameraAppSettings
                     .collect { new ->
                         isLocationEnabled.value = new.locationEnabled
+                        isStampPhotoEnabled.value = new.stampPhotoEnabled
                         oldCameraAppSettings.applyDiffs(
                             new,
                             cameraSystemRepository.getCameraSystem()

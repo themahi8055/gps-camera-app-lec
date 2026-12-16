@@ -57,4 +57,5 @@ message CameraAppSettings {
   reserved "concurrent_camera_mode";
   string selected_camera_effect = 16;
   bool location_enabled = 17;
+  bool stamp_photo_enabled = 20;
 }

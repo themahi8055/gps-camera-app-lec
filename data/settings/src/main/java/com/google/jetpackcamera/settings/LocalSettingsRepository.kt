@@ -110,6 +110,10 @@ class LocalSettingsRepository @Inject constructor(
         settingsDataSource.updateLocationEnabled(locationEnabled)
     }
 
+    override suspend fun updateStampPhotoEnabled(stampPhotoEnabled: Boolean) {
+        settingsDataSource.updateStampPhotoEnabled(stampPhotoEnabled)
+    }
+
     override suspend fun updateGridType(gridType: GridType) {
         settingsDataSource.updateGridType(gridType)
     }

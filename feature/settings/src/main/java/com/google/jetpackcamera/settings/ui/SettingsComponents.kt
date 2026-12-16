@@ -915,6 +915,47 @@ fun RecordingAudioSetting(
 }
 
 /**
+ * A settings item that renders a toggle switch for stamping photos with local date/time and
+ * available location details.
+ *
+ * @param modifier Modifier to be applied to the setting layout.
+ * @param enabled Whether photo stamping is currently enabled.
+ * @param hasLocationPermission Whether location permission has been granted, or null if this
+ * device has no location provider.
+ * @param onStampPhotoToggled Callback invoked when the user toggles the switch.
+ */
+@Composable
+fun StampPhotoSetting(
+    modifier: Modifier = Modifier,
+    enabled: Boolean,
+    hasLocationPermission: Boolean,
+    onStampPhotoToggled: (Boolean) -> Unit
+) {
+    SwitchSettingUI(
+        modifier = modifier.testTag(BTN_SWITCH_SETTING_STAMP_PHOTO_TAG),
+        title = stringResource(id = R.string.stamp_photo_setting_title),
+        description = if (hasLocationPermission) {
+            stringResource(
+                if (enabled) {
+                    R.string.stamp_photo_setting_description_on
+                } else {
+                    R.string.stamp_photo_setting_description_off
+                }
+            )
+        } else {
+            stringResource(
+                R.string.permission_location_unsupported,
+                stringResource(R.string.stamp_photo_rationale_prefix)
+            )
+        },
+        leadingIcon = null,
+        onSwitchChanged = onStampPhotoToggled,
+        settingValue = enabled,
+        enabled = true
+    )
+}
+
+/**
  * A settings item that renders a toggle switch for enabling or disabling location geotagging.
  *
  * @param modifier Modifier to be applied to the setting layout.

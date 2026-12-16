@@ -178,6 +178,12 @@ class ProtoDataStoreSettingsDataSource(
         }
     }
 
+    override suspend fun updateStampPhotoEnabled(stampPhotoEnabled: Boolean) {
+        jcaSettings.updateData { currentSettings ->
+            currentSettings.copy { this.stampPhotoEnabled = stampPhotoEnabled }
+        }
+    }
+
     override suspend fun updateGridType(gridType: GridType) {
         jcaSettings.updateData { currentSettings ->
             currentSettings.copy { this.gridType = gridType.toProto() }

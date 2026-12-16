@@ -84,6 +84,7 @@ import com.google.jetpackcamera.settings.ui.SETTINGS_TITLE
 import com.google.jetpackcamera.settings.ui.SectionHeader
 import com.google.jetpackcamera.settings.ui.SettingsPageHeader
 import com.google.jetpackcamera.settings.ui.StabilizationSetting
+import com.google.jetpackcamera.settings.ui.StampPhotoSetting
 import com.google.jetpackcamera.settings.ui.TargetFpsSetting
 import com.google.jetpackcamera.settings.ui.VersionInfo
 import com.google.jetpackcamera.settings.ui.VideoQualitySetting
@@ -396,6 +397,7 @@ fun DefaultAppSettings(
     var showLocationRationaleDialog by rememberSaveable { mutableStateOf(false) }
     var hasAttemptedLocationRequest by rememberSaveable { mutableStateOf(false) }
     var pendingLocationEnable by rememberSaveable { mutableStateOf(false) }
+    var pendingStampPhotoEnable by rememberSaveable { mutableStateOf(false) }
 
     // Whether a rationale could be shown when the current location request was launched, or null
     // when no request is in progress.
@@ -420,9 +422,15 @@ fun DefaultAppSettings(
     }
 
     LaunchedEffect(hasLocationPermission) {
-        if (hasLocationPermission && pendingLocationEnable) {
-            viewModel.setLocationEnabled(true)
-            pendingLocationEnable = false
+        if (hasLocationPermission) {
+            if (pendingLocationEnable) {
+                viewModel.setLocationEnabled(true)
+                pendingLocationEnable = false
+            }
+            if (pendingStampPhotoEnable) {
+                viewModel.setStampPhotoEnabled(true)
+                pendingStampPhotoEnable = false
+            }
         }
     }
 
@@ -461,6 +469,25 @@ fun DefaultAppSettings(
                 pendingLocationEnable = false
                 viewModel.setLocationEnabled(false)
             }
+        },
+        setStampPhotoEnabled = { enabled ->
+            if (enabled) {
+                if (hasLocationPermission) {
+                    viewModel.setStampPhotoEnabled(true)
+                } else {
+                    pendingStampPhotoEnable = true
+                    if (canShowLocationRationale || !hasAttemptedLocationRequest) {
+                        hasAttemptedLocationRequest = true
+                        rationaleAtLaunch = canShowLocationRationale
+                        locationPermissionStates.launchMultiplePermissionRequest()
+                    } else {
+                        showLocationRationaleDialog = true
+                    }
+                }
+            } else {
+                pendingStampPhotoEnable = false
+                viewModel.setStampPhotoEnabled(false)
+            }
         }
     )
 
@@ -468,12 +495,12 @@ fun DefaultAppSettings(
         LocationPermissionRationaleDialog(
             onConfirm = {
                 showLocationRationaleDialog = false
-                pendingLocationEnable = true
                 openSettingsHandler()
             },
             onDismiss = {
                 showLocationRationaleDialog = false
                 pendingLocationEnable = false
+                pendingStampPhotoEnable = false
             }
         )
     }
@@ -486,13 +513,15 @@ fun DefaultAppSettings(
  * @param enabledState The current [SettingsUiState.Enabled] state.
  * @param setDarkMode Callback to set the dark mode.
  * @param setLocationEnabled Callback to set whether location is enabled.
+ * @param setStampPhotoEnabled Callback to set whether photos are stamped.
  */
 @Composable
 fun DefaultAppSettings(
     versionInfo: VersionInfoHolder,
     enabledState: SettingsUiState.Enabled,
     setDarkMode: (DarkMode) -> Unit,
-    setLocationEnabled: (Boolean) -> Unit = {}
+    setLocationEnabled: (Boolean) -> Unit = {},
+    setStampPhotoEnabled: (Boolean) -> Unit = {}
 ) {
     SectionHeader(title = stringResource(id = R.string.section_title_app_settings))
 
@@ -502,6 +531,12 @@ fun DefaultAppSettings(
             onLocationToggled = setLocationEnabled
         )
     }
+
+    StampPhotoSetting(
+        enabled = enabledState.stampPhotoEnabled,
+        hasLocationPermission = enabledState.locationUiState !is LocationUiState.Disabled,
+        onStampPhotoToggled = setStampPhotoEnabled
+    )
 
     DarkModeSetting(
         darkModeUiState = enabledState.darkModeUiState,

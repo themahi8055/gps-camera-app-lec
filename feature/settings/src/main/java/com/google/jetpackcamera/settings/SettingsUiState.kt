@@ -62,7 +62,8 @@ sealed interface SettingsUiState {
         val videoQualityUiState: VideoQualityUiState,
         val audioUiState: AudioUiState,
         val locationUiState: LocationUiState,
-        val lowLightBoostPriorityUiState: LowLightBoostPriorityUiState
+        val lowLightBoostPriorityUiState: LowLightBoostPriorityUiState,
+        val stampPhotoEnabled: Boolean = false
     ) : SettingsUiState
 }
 

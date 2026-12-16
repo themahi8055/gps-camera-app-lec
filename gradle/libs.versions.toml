@@ -54,6 +54,7 @@ robolectric = "4.15.1"
 truth = "1.4.4"
 testParameterInjector = "1.21"
 playServices = "18.9.0"
+playServicesLocation = "21.3.0"
 playServicesCoroutines = "1.10.2"
 playServicesTasks = "18.4.0"
 cameraLowLightBoost = "16.0.1-beta06"
@@ -116,6 +117,7 @@ kotlinx-atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "k
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 play-services-base = { module = "com.google.android.gms:play-services-base", version.ref = "playServices" }
+play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
 kotlinx-coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "kotlinxCoroutines" }
 play-services-camera-low-light-boost = { module = "com.google.android.gms:play-services-camera-low-light-boost", version.ref = "cameraLowLightBoost" }
 play-services-tasks = { module = "com.google.android.gms:play-services-tasks", version.ref = "playServicesTasks" }

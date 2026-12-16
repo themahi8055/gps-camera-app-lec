@@ -126,6 +126,12 @@ class FakeSettingsRepository(
         }
     }
 
+    override suspend fun updateStampPhotoEnabled(stampPhotoEnabled: Boolean) {
+        _defaultCameraAppSettings.update {
+            it.copy(stampPhotoEnabled = stampPhotoEnabled)
+        }
+    }
+
     override suspend fun updateGridType(gridType: GridType) {
         _defaultCameraAppSettings.update {
             it.copy(gridType = gridType)

@@ -119,6 +119,11 @@ class FakeSettingsDataSource(
             _defaultCameraAppSettings.value.copy(locationEnabled = locationEnabled)
     }
 
+    override suspend fun updateStampPhotoEnabled(stampPhotoEnabled: Boolean) {
+        _defaultCameraAppSettings.value =
+            _defaultCameraAppSettings.value.copy(stampPhotoEnabled = stampPhotoEnabled)
+    }
+
     override suspend fun updateGridType(gridType: GridType) {
         _defaultCameraAppSettings.update { it.copy(gridType = gridType) }
     }

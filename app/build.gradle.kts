@@ -224,6 +224,11 @@ dependencies {
     implementation(project(":core:location"))
     implementation(project(":core:location:location-di"))
     implementation(project(":core:location:location-manager-di"))
+
+    // GPS photo stamp
+    implementation(libs.play.services.location)
+    implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.androidx.exifinterface)
 }
 
 // Allow references to generated code

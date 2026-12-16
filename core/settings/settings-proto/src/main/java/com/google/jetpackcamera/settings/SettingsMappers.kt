@@ -94,6 +94,7 @@ fun CameraAppSettingsProto.toModel(
         lowLightBoostPriority = this.lowLightBoostPriority.toModel(),
         darkMode = this.darkMode.toModel(),
         locationEnabled = this.locationEnabled,
+        stampPhotoEnabled = this.stampPhotoEnabled,
         gridType = this.gridType.toModel()
     )
 }

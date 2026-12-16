@@ -114,6 +114,12 @@
     <!-- Button in the location permission dialog that dismisses it without opening the system settings. [CHAR LIMIT=NONE] -->
     <string name="location_permission_dialog_cancel">Cancel</string>
 
+    <!-- Title and subtitles for the setting that adds a date/location card to saved photos. [CHAR LIMIT=NONE] -->
+    <string name="stamp_photo_setting_title">Stamp photo</string>
+    <string name="stamp_photo_setting_description_on">Saved photos include local date/time and available location details</string>
+    <string name="stamp_photo_setting_description_off">Saved photos are not stamped</string>
+    <string name="stamp_photo_rationale_prefix">Stamp photo</string>
+
     <!-- Title of the setting dialog and row for selecting the camera stream configuration mode. "Camera" is a generic term. [CHAR LIMIT=NONE] -->
     <string name="stream_config_title">Set Camera Effect</string>
 

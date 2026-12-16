@@ -123,6 +123,11 @@ interface SettingsDataSource {
     suspend fun updateLocationEnabled(locationEnabled: Boolean)
 
     /**
+     * Sets whether captured photos should include a location/date stamp overlay.
+     */
+    suspend fun updateStampPhotoEnabled(stampPhotoEnabled: Boolean)
+
+    /**
      * Updates the composition grid drawn over the camera preview.
      *
      * @param gridType The [GridType] to draw, or [GridType.NONE] to hide the grid.

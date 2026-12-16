@@ -128,7 +128,8 @@ class SettingsViewModel @Inject constructor(
                     .restrictedBy(activeSubMode),
                 lowLightBoostPriorityUiState = LowLightBoostPriorityUiState.Enabled(
                     updatedSettings.lowLightBoostPriority
-                )
+                ),
+                stampPhotoEnabled = updatedSettings.stampPhotoEnabled
             )
         }.stateIn(
             scope = viewModelScope,
@@ -990,6 +991,16 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.updateLocationEnabled(enabled)
             Log.d(TAG, "set save location enabled: $enabled")
+        }
+    }
+
+    /**
+     * Updates the user preference for stamping date/location details onto saved photos.
+     */
+    internal fun setStampPhotoEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateStampPhotoEnabled(enabled)
+            Log.d(TAG, "set stamp photo enabled: $enabled")
         }
     }
 }
