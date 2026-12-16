@@ -24,14 +24,13 @@ jobs:
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;28.2.13676358"
-
-      - name: Patch compileSdk for CI
-        run: |
-          sed -i 's/compileSdk = "37"/compileSdk = "36"/' gradle/libs.versions.toml
-          sed -i 's/compileSdkMinor = "1"/compileSdkMinor = "0"/' gradle/libs.versions.toml
-          grep compileSdk gradle/libs.versions.toml | head -5
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses >/dev/null || true
+          "$SDKM" --list | grep -E "platforms;android-37|build-tools;3[67]" | head -20 || true
+          # Install platform 37 (try common names) + build-tools/ndk/cmake
+          "$SDKM" "platform-tools" "cmake;3.22.1" "ndk;28.2.13676358" || true
+          "$SDKM" "platforms;android-37" || "$SDKM" "platforms;android-37.1" || "$SDKM" "platforms;android-36.1" || true
+          "$SDKM" "build-tools;37.0.0" || "$SDKM" "build-tools;36.1.0" || "$SDKM" "build-tools;36.0.0" || true
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
