@@ -701,6 +701,13 @@ You can enable the cache-and-review workflow by launching the app with the extra
 
 For forks of this project, the default save mode (either `Immediate` or `CacheAndReview`) can be configured in the `AppModule.kt` file. Locate the `providesSaveMode` function and change the returned `SaveMode` enum to your desired default.
 
+# License / Ownership
+
+- **Owner / copyright holder (modifications & additions):** @themahi8055 (2026). All rights reserved for original modifications/additions by @themahi8055.
+- **My contributions:** non-commercial personal use/evaluation only, unless written permission is given by @themahi8055.
+- **Not allowed:** commercial use; selling, reselling, sublicense-for-sale, or monetizing this repository, its builds (APKs), or derivatives of my contributions.
+- **Upstream:** this project is based on Google’s Jetpack Camera App and remains under the Apache License, Version 2.0 for upstream code (`LICENSE` kept intact). See `NOTICE` for the full ownership/additional-terms notice and the Apache-2.0 conflict rule.
+
 # Source Code Headers
 
 Every file containing source code must include copyright and license
