@@ -84,8 +84,7 @@ fun ImageFromBitmap(modifier: Modifier, bitmap: Bitmap) {
     Image(
         bitmap = imageBitmap,
         contentDescription = stringResource(R.string.post_capture_image_description),
-        modifier = modifier.testTag(VIEWER_POST_CAPTURE_IMAGE),
-        contentScale = ContentScale.Fit
+        modifier = modifier.testTag(VIEWER_POST_CAPTURE_IMAGE)
     )
 }
 

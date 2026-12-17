@@ -18,9 +18,7 @@ package com.google.jetpackcamera.data.media
 import android.net.Uri
 import com.google.jetpackcamera.model.Media
 import com.google.jetpackcamera.model.MediaDescriptor
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Data layer for Media.
@@ -66,25 +64,7 @@ interface MediaRepository {
     suspend fun load(mediaDescriptor: MediaDescriptor): Media
 
     /**
-     * Loads media with an optional maximum decoded image dimension, so gallery pages can decode
-     * close to the viewport instead of always allocating full-resolution bitmaps. Implementations
-     * that do not support sampling keep the original behavior.
-     */
-    suspend fun load(mediaDescriptor: MediaDescriptor, maxImageDimension: Int?): Media =
-        load(mediaDescriptor)
-
-    /**
      * Returns app-captured media, newest first.
      */
     suspend fun getAllCapturedMedia(): List<MediaDescriptor.Content>
-
-    /**
-     * Emits a URI when the underlying media bytes were updated in place (e.g. stamped).
-     */
-    fun mediaContentUpdates(): Flow<Uri> = emptyFlow()
-
-    /**
-     * Signals that [uri]'s bytes changed in place and viewers should reload it.
-     */
-    fun notifyMediaContentUpdated(uri: Uri) {}
 }

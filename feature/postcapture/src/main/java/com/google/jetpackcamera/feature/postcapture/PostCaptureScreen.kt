@@ -117,8 +117,8 @@ fun PostCaptureComponent(
                         val pagerState = rememberPagerState(initialPage = safeIndex) {
                             uiState.mediaDescriptors.size
                         }
-                        LaunchedEffect(safeIndex) {
-                            if (pagerState.currentPage != safeIndex && !pagerState.isScrollInProgress) {
+                        LaunchedEffect(safeIndex, uiState.mediaDescriptors.size) {
+                            if (pagerState.currentPage != safeIndex) {
                                 pagerState.scrollToPage(safeIndex)
                             }
                         }
@@ -130,7 +130,6 @@ fun PostCaptureComponent(
                         HorizontalPager(
                             state = pagerState,
                             modifier = mediaModifier,
-                            beyondViewportPageCount = 1,
                             key = { page -> uiState.mediaDescriptors[page].uri.toString() }
                         ) { page ->
                             val descriptor = uiState.mediaDescriptors[page]
