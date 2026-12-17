@@ -86,7 +86,7 @@ data class CameraAppSettings(
     val lowLightBoostPriority: LowLightBoostPriority = LowLightBoostPriority.PRIORITIZE_AE_MODE,
     val debugSettings: DebugSettings = DebugSettings(),
     val locationEnabled: Boolean = false,
-    val stampPhotoEnabled: Boolean = false,
+    val stampPhotoEnabled: Boolean = true,
     val gridType: GridType = GridType.NONE
 )
 

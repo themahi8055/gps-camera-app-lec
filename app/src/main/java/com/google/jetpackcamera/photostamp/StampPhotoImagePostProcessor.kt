@@ -47,13 +47,19 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.ln
 import kotlin.math.roundToInt
+import kotlin.math.tan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -70,6 +76,7 @@ class StampPhotoImagePostProcessor @Inject constructor(
     @IODispatcher private val ioContext: CoroutineDispatcher
 ) : ImagePostProcessor {
     private val mapCache = object : LruCache<String, Bitmap>(MAX_CACHED_MAPS) {}
+    private val tileCache = object : LruCache<String, Bitmap>(MAX_CACHED_TILES) {}
 
     override suspend fun postProcessImage(uri: Uri) {
         if (!settingsRepository.getCurrentDefaultCameraAppSettings().stampPhotoEnabled) return
@@ -109,6 +116,7 @@ class StampPhotoImagePostProcessor @Inject constructor(
 
         val location = locationResolver.currentLocation()
         val latLon = location?.let { it.latitude to it.longitude } ?: originalExif?.latLongOrNull()
+        if (latLon == null) Log.i(TAG, "Map omitted: no coords")
         val address = latLon?.let { (lat, lon) -> addressFor(lat, lon) }
         val map = latLon?.let { (lat, lon) -> mapFor(lat, lon) }
 
@@ -253,6 +261,11 @@ class StampPhotoImagePostProcessor @Inject constructor(
             val mapTop = cardRect.top + (cardRect.height() - mapSize) / 2f
             val mapRect = RectF(mapLeft, mapTop, mapLeft + mapSize, mapTop + mapSize)
             drawRoundedBitmap(canvas, map, mapRect, mapRadius, scale)
+            Log.i(
+                TAG,
+                "Map drawn: ${map.width}x${map.height} into " +
+                    "${mapRect.width().roundToInt()}x${mapRect.height().roundToInt()}"
+            )
         }
 
         val textTop = cardRect.top + (cardRect.height() - textBlockHeight) / 2f
@@ -349,27 +362,137 @@ class StampPhotoImagePostProcessor @Inject constructor(
         }
     }
 
-    private fun mapFor(lat: Double, lon: Double): Bitmap? {
+    private suspend fun mapFor(lat: Double, lon: Double): Bitmap? {
         val key = String.format(Locale.US, "%.5f,%.5f", lat, lon)
-        cachedMap(key)?.let { return it }
-        val url = String.format(Locale.US, MAP_URL_FORMAT, lat, lon, lat, lon)
-        val bitmap = try {
-            val connection = URL(url).openConnection() as HttpURLConnection
-            connection.connectTimeout = MAP_TIMEOUT_MILLIS
-            connection.readTimeout = MAP_TIMEOUT_MILLIS
-            connection.instanceFollowRedirects = true
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            connection.setRequestProperty("Accept", "image/png,image/*;q=0.8,*/*;q=0.5")
-            try {
-                if (connection.responseCode !in 200..299) return null
-                connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            } finally {
-                connection.disconnect()
-            }
-        } catch (_: Exception) {
-            null
+        cachedMap(key)?.let { cached ->
+            Log.i(TAG, "Map drawn from cache: ${cached.width}x${cached.height}")
+            return cached
         }
-        return bitmap?.also { cacheMap(key, it) }
+
+        val tilesPerSide = 1 shl MAP_ZOOM
+        val latRad = Math.toRadians(lat)
+        val rawX = ((lon + 180.0) / 360.0) * tilesPerSide
+        val rawY = ((1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0) * tilesPerSide
+        val centerX = rawX.toInt().coerceIn(0, tilesPerSide - 1)
+        val centerY = rawY.toInt().coerceIn(0, tilesPerSide - 1)
+        val offsetX = (rawX - centerX) * TILE_SIZE
+        val offsetY = (rawY - centerY) * TILE_SIZE
+
+        var omitReason: String? = null
+        val onOmit: (String) -> Unit = { reason -> omitReason = reason }
+
+        val stitchedSize = TILE_GRID_SIZE * TILE_SIZE
+        val stitched = Bitmap.createBitmap(stitchedSize, stitchedSize, Bitmap.Config.ARGB_8888)
+        val stitchCanvas = Canvas(stitched)
+        for (row in -1..1) {
+            for (col in -1..1) {
+                val tileX = (centerX + col + tilesPerSide) % tilesPerSide
+                val tileY = (centerY + row).coerceIn(0, tilesPerSide - 1)
+                val tile = tileFor(MAP_ZOOM, tileX, tileY, onOmit)
+                if (tile == null) {
+                    stitched.recycle()
+                    val reason = omitReason ?: "tile fetch failed"
+                    Log.w(TAG, "Map omitted: $reason")
+                    return null
+                }
+                stitchCanvas.drawBitmap(
+                    tile,
+                    (col + 1) * TILE_SIZE.toFloat(),
+                    (row + 1) * TILE_SIZE.toFloat(),
+                    null
+                )
+            }
+        }
+
+        val cropLeft = (TILE_SIZE + offsetX - MAP_THUMBNAIL_SIZE / 2.0)
+            .roundToInt()
+            .coerceIn(0, stitched.width - MAP_THUMBNAIL_SIZE)
+        val cropTop = (TILE_SIZE + offsetY - MAP_THUMBNAIL_SIZE / 2.0)
+            .roundToInt()
+            .coerceIn(0, stitched.height - MAP_THUMBNAIL_SIZE)
+
+        val thumbnail = Bitmap.createBitmap(
+            MAP_THUMBNAIL_SIZE,
+            MAP_THUMBNAIL_SIZE,
+            Bitmap.Config.ARGB_8888
+        )
+        val thumbnailCanvas = Canvas(thumbnail)
+        thumbnailCanvas.drawBitmap(
+            stitched,
+            Rect(
+                cropLeft,
+                cropTop,
+                cropLeft + MAP_THUMBNAIL_SIZE,
+                cropTop + MAP_THUMBNAIL_SIZE
+            ),
+            Rect(0, 0, MAP_THUMBNAIL_SIZE, MAP_THUMBNAIL_SIZE),
+            null
+        )
+        stitched.recycle()
+
+        drawPin(thumbnailCanvas)
+        drawAttribution(thumbnailCanvas)
+
+        cacheMap(key, thumbnail)
+        Log.i(
+            TAG,
+            "Map built: ${thumbnail.width}x${thumbnail.height} " +
+                "from ${TILE_GRID_SIZE}x${TILE_GRID_SIZE} OSM tiles"
+        )
+        return thumbnail
+    }
+
+    private suspend fun tileFor(
+        zoom: Int,
+        x: Int,
+        y: Int,
+        onOmit: (String) -> Unit
+    ): Bitmap? {
+        val key = "$zoom/$x/$y"
+        cachedTile(key)?.let { return it }
+        val url = String.format(Locale.US, TILE_URL_FORMAT, zoom, x, y)
+
+        for (attempt in 0 until TILE_RETRIES) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = MAP_TIMEOUT_MILLIS
+                connection.readTimeout = MAP_TIMEOUT_MILLIS
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", USER_AGENT)
+                connection.setRequestProperty("Accept", "image/png,image/*;q=0.8,*/*;q=0.5")
+
+                when (val status = connection.responseCode) {
+                    in 200..299 -> {
+                        val tile = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                        if (tile != null) {
+                            cacheTile(key, tile)
+                            return tile
+                        }
+                        onOmit("decode fail")
+                    }
+                    else -> onOmit("HTTP status $status")
+                }
+            } catch (e: UnknownHostException) {
+                onOmit("no network (${e.javaClass.simpleName})")
+            } catch (e: IOException) {
+                onOmit("no network (${e.javaClass.simpleName})")
+            } catch (e: Exception) {
+                onOmit("decode fail (${e.javaClass.simpleName})")
+            } finally {
+                connection?.disconnect()
+            }
+            if (attempt < TILE_RETRIES - 1) delay(RETRY_DELAY_MILLIS)
+        }
+        return null
+    }
+
+    @Synchronized
+    private fun cachedTile(key: String): Bitmap? = tileCache.get(key)
+
+    @Synchronized
+    private fun cacheTile(key: String, bitmap: Bitmap) {
+        tileCache.put(key, bitmap)
     }
 
     @Synchronized
@@ -397,6 +520,50 @@ class StampPhotoImagePostProcessor @Inject constructor(
         }
     }
 
+    private fun drawPin(canvas: Canvas) {
+        val centerX = MAP_THUMBNAIL_SIZE / 2f
+        val centerY = MAP_THUMBNAIL_SIZE / 2f
+        val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(220, 40, 40) }
+        canvas.drawCircle(centerX, centerY - 8f, 9f, pinPaint)
+        val tail = Path().apply {
+            moveTo(centerX - 6f, centerY - 2f)
+            lineTo(centerX + 6f, centerY - 2f)
+            lineTo(centerX, centerY + 12f)
+            close()
+        }
+        canvas.drawPath(tail, pinPaint)
+        canvas.drawCircle(
+            centerX,
+            centerY - 8f,
+            3f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        )
+    }
+
+    private fun drawAttribution(canvas: Canvas) {
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = ATTRIBUTION_TEXT_SIZE
+        }
+        val backdrop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 0, 0, 0) }
+        val backdropTop = MAP_THUMBNAIL_SIZE - ATTRIBUTION_TEXT_SIZE - 6f
+        canvas.drawRect(
+            0f,
+            backdropTop,
+            MAP_THUMBNAIL_SIZE.toFloat(),
+            MAP_THUMBNAIL_SIZE.toFloat(),
+            backdrop
+        )
+        val text = "© OpenStreetMap contributors"
+        val fitted = TextUtils.ellipsize(
+            text,
+            paint,
+            MAP_THUMBNAIL_SIZE - 8f,
+            TextUtils.TruncateAt.END
+        ).toString()
+        canvas.drawText(fitted, 4f, MAP_THUMBNAIL_SIZE - 6f, paint)
+    }
+
     private fun ellipsize(text: String, paint: TextPaint, maxWidth: Float): String =
         TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString()
 
@@ -409,7 +576,7 @@ class StampPhotoImagePostProcessor @Inject constructor(
         }
 
     private companion object {
-        const val TAG = "StampPhotoProcessor"
+        const val TAG = "StampPhoto"
         const val JPEG_QUALITY = 92
         const val MAX_CACHED_MAPS = 16
         const val REFERENCE_MIN_DIMENSION = 1080f
@@ -433,9 +600,15 @@ class StampPhotoImagePostProcessor @Inject constructor(
         const val USER_AGENT = "JetpackCameraGpsStamp/1.0"
         const val EXIF_DATE_FORMAT = "yyyy:MM:dd HH:mm:ss"
         const val DISPLAY_DATE_FORMAT = "MMM d, yyyy • h:mm a z"
-        const val MAP_URL_FORMAT =
-            "https://staticmap.openstreetmap.de/staticmap.php" +
-                "?center=%1$.5f,%2$.5f&zoom=16&size=240x240&markers=%3$.5f,%4$.5f,red-pushpin"
+        const val MAP_ZOOM = 16
+        const val TILE_SIZE = 256
+        const val TILE_GRID_SIZE = 3
+        const val MAP_THUMBNAIL_SIZE = 240
+        const val TILE_RETRIES = 2
+        const val RETRY_DELAY_MILLIS = 120L
+        const val MAX_CACHED_TILES = 48
+        const val ATTRIBUTION_TEXT_SIZE = 14f
+        const val TILE_URL_FORMAT = "https://tile.openstreetmap.org/%1\$d/%2\$d/%3\$d.png"
         val PRESERVED_EXIF_TAGS = listOf(
             "Make",
             "Model",

@@ -61,5 +61,6 @@ val DEFAULT_CAMERA_APP_SETTINGS_PROTO: CameraAppSettingsProto = cameraAppSetting
     audioEnabled = true
     lowLightBoostPriority = LowLightBoostPriority.LOW_LIGHT_BOOST_PRIORITY_UNSPECIFIED
     locationEnabled = false
+    stampPhotoEnabled = true
     gridType = GridType.GRID_TYPE_NONE
 }
