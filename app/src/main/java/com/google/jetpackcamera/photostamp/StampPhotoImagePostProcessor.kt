@@ -37,6 +37,7 @@ import android.util.Log
 import android.util.LruCache
 import androidx.exifinterface.media.ExifInterface
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessor
+import com.google.jetpackcamera.data.media.MediaRepository
 import com.google.jetpackcamera.di.IODispatcher
 import com.google.jetpackcamera.settings.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -59,8 +60,12 @@ import kotlin.math.roundToInt
 import kotlin.math.tan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Adds a professional GPS/date stamp to saved photos when "Stamp photo" is enabled.
@@ -72,6 +77,7 @@ import kotlinx.coroutines.withContext
 class StampPhotoImagePostProcessor @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settingsRepository: SettingsRepository,
+    private val mediaRepository: MediaRepository,
     private val locationResolver: StampPhotoLocationResolver,
     @IODispatcher private val ioContext: CoroutineDispatcher
 ) : ImagePostProcessor {
@@ -136,6 +142,8 @@ class StampPhotoImagePostProcessor @Inject constructor(
                     input.copyTo(output)
                 }
             }
+            mediaRepository.notifyMediaContentUpdated(uri)
+            Log.i(TAG, "Stamp written; stamped bytes saved and viewer refresh signaled for $uri")
         } finally {
             tempFile.delete()
         }
@@ -190,6 +198,7 @@ class StampPhotoImagePostProcessor @Inject constructor(
         val mapRadius = (MAP_RADIUS * scale)
         val lineGap = (LINE_GAP * scale)
         val blockGap = (BLOCK_GAP * scale)
+        val iconGap = (ICON_GAP * scale)
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -206,6 +215,13 @@ class StampPhotoImagePostProcessor @Inject constructor(
             textSize = DETAIL_TEXT_SIZE * scale
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
+        val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(235, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = (2f * scale).coerceAtLeast(1.5f)
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
 
         val timestamp = exif?.let(::timestampFromExif) ?: formattedNow()
         val detailLines = buildList {
@@ -216,22 +232,26 @@ class StampPhotoImagePostProcessor @Inject constructor(
                     latLon.first,
                     latLon.second
                 )
-                add(StampLine("GPS", coords))
-                buildAccuracyAltitude(location, exif)?.let { add(StampLine("Details", it)) }
-                if (!address.isNullOrBlank()) add(StampLine("Address", address.trim()))
+                add(StampLine(StampIcon.GPS, "GPS", coords))
+                buildAccuracyAltitude(location, exif)?.let {
+                    add(StampLine(StampIcon.DETAILS, "Details", it))
+                }
+                if (!address.isNullOrBlank()) {
+                    add(StampLine(StampIcon.ADDRESS, "Address", address.trim()))
+                }
             }
         }
 
         val hasMap = map != null
         val textLeftBase = margin + innerPad + if (hasMap) (mapSize + innerPad) else 0f
         val textRight = width - margin - innerPad
-        val textWidth = (textRight - textLeftBase).coerceAtLeast(minDim * 0.25f)
 
         val capturedLabel = "CAPTURED"
         val capturedLabelHeight = labelPaint.fontMetrics.run { descent - ascent }
         val titleHeight = titlePaint.fontMetrics.run { descent - ascent }
         val detailHeight = valuePaint.fontMetrics.run { descent - ascent }
         val captionGap = CAPTION_GAP * scale
+        val iconSize = detailHeight * 0.92f
         var textBlockHeight = capturedLabelHeight + captionGap + titleHeight
         detailLines.forEachIndexed { index, _ ->
             textBlockHeight += (if (index == 0) blockGap else lineGap) + detailHeight
@@ -270,29 +290,103 @@ class StampPhotoImagePostProcessor @Inject constructor(
 
         val textTop = cardRect.top + (cardRect.height() - textBlockHeight) / 2f
         val capturedBaseline = textTop - labelPaint.fontMetrics.ascent
-        canvas.drawText(capturedLabel, textLeftBase, capturedBaseline, labelPaint)
+        val iconLeft = textLeftBase
+        val timeIconTop = textTop + capturedLabelHeight + captionGap + (titleHeight - iconSize) / 2f
+        drawStampIcon(canvas, StampIcon.CAPTURED, iconLeft, timeIconTop, iconSize, iconPaint)
+
+        val timeTextX = iconLeft + iconSize + iconGap
+        canvas.drawText(capturedLabel, timeTextX, capturedBaseline, labelPaint)
 
         val titleTop = textTop + capturedLabelHeight + captionGap
         var y = titleTop - titlePaint.fontMetrics.ascent
+        val titleAvailable = (textRight - timeTextX).coerceAtLeast(24f * scale)
         canvas.drawText(
-            ellipsize(timestamp, titlePaint, textWidth),
-            textLeftBase,
+            ellipsize(timestamp, titlePaint, titleAvailable),
+            timeTextX,
             y,
             titlePaint
         )
 
         detailLines.forEachIndexed { index, line ->
             y += (if (index == 0) blockGap else lineGap) + detailHeight
+            val lineTop = y + valuePaint.fontMetrics.ascent
+            drawStampIcon(canvas, line.icon, iconLeft, lineTop, iconSize, iconPaint)
+            val labelX = iconLeft + iconSize + iconGap
             val label = "${line.label}  "
             val labelWidth = labelPaint.measureText(label)
-            val valueX = textLeftBase + labelWidth
+            val valueX = labelX + labelWidth
             val available = (textRight - valueX).coerceAtLeast(24f * scale)
-            canvas.drawText(label, textLeftBase, y, labelPaint)
+            canvas.drawText(label, labelX, y, labelPaint)
             canvas.drawText(ellipsize(line.value, valuePaint, available), valueX, y, valuePaint)
         }
     }
 
-    private data class StampLine(val label: String, val value: String)
+    private enum class StampIcon { CAPTURED, GPS, DETAILS, ADDRESS }
+
+    private data class StampLine(val icon: StampIcon, val label: String, val value: String)
+
+    private fun drawStampIcon(
+        canvas: Canvas,
+        icon: StampIcon,
+        left: Float,
+        top: Float,
+        size: Float,
+        paint: Paint
+    ) {
+        val cx = left + size / 2f
+        val cy = top + size / 2f
+        val r = size * 0.42f
+        when (icon) {
+            StampIcon.CAPTURED -> {
+                // Calendar body plus a small clock: date and time in one vector glyph.
+                val calLeft = cx - r
+                val calRight = cx + r * 0.58f
+                val calTop = cy - r * 0.82f
+                val calBottom = cy + r * 0.92f
+                val radius = r * 0.16f
+                canvas.drawRoundRect(RectF(calLeft, calTop, calRight, calBottom), radius, radius, paint)
+                canvas.drawLine(calLeft, calTop + r * 0.34f, calRight, calTop + r * 0.34f, paint)
+                canvas.drawLine(cx - r * 0.55f, calTop - r * 0.2f, cx - r * 0.55f, calTop + r * 0.12f, paint)
+                canvas.drawLine(cx + r * 0.15f, calTop - r * 0.2f, cx + r * 0.15f, calTop + r * 0.12f, paint)
+                val clockCx = cx + r * 0.44f
+                val clockCy = cy + r * 0.4f
+                val clockR = r * 0.48f
+                canvas.drawCircle(clockCx, clockCy, clockR, paint)
+                canvas.drawLine(clockCx, clockCy, clockCx, clockCy - clockR * 0.5f, paint)
+                canvas.drawLine(clockCx, clockCy, clockCx + clockR * 0.42f, clockCy, paint)
+            }
+            StampIcon.GPS -> {
+                canvas.drawCircle(cx, cy, r, paint)
+                canvas.drawCircle(cx, cy, r * 0.18f, paint)
+                canvas.drawLine(cx - r * 1.15f, cy, cx - r * 0.35f, cy, paint)
+                canvas.drawLine(cx + r * 0.35f, cy, cx + r * 1.15f, cy, paint)
+                canvas.drawLine(cx, cy - r * 1.15f, cx, cy - r * 0.35f, paint)
+                canvas.drawLine(cx, cy + r * 0.35f, cx, cy + r * 1.15f, paint)
+            }
+            StampIcon.DETAILS -> {
+                canvas.drawCircle(cx, cy, r, paint)
+                canvas.drawLine(cx, cy - r * 0.1f, cx, cy + r * 0.45f, paint)
+                val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = paint.color
+                    style = Paint.Style.FILL
+                }
+                canvas.drawCircle(cx, cy - r * 0.45f, paint.strokeWidth * 0.6f, dotPaint)
+            }
+            StampIcon.ADDRESS -> {
+                val headCy = cy - r * 0.2f
+                val headR = r * 0.62f
+                canvas.drawCircle(cx, headCy, headR, paint)
+                val tail = Path().apply {
+                    moveTo(cx - headR * 0.75f, headCy + headR * 0.55f)
+                    lineTo(cx + headR * 0.75f, headCy + headR * 0.55f)
+                    lineTo(cx, cy + r)
+                    close()
+                }
+                canvas.drawPath(tail, paint)
+                canvas.drawCircle(cx, headCy, headR * 0.32f, paint)
+            }
+        }
+    }
 
     private fun buildAccuracyAltitude(location: Location?, exif: ExifInterface?): String? {
         val parts = mutableListOf<String>()
@@ -378,30 +472,54 @@ class StampPhotoImagePostProcessor @Inject constructor(
         val offsetX = (rawX - centerX) * TILE_SIZE
         val offsetY = (rawY - centerY) * TILE_SIZE
 
-        var omitReason: String? = null
-        val onOmit: (String) -> Unit = { reason -> omitReason = reason }
+        val omitReason = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val onOmit: (String) -> Unit = { reason -> omitReason.compareAndSet(null, reason) }
 
         val stitchedSize = TILE_GRID_SIZE * TILE_SIZE
         val stitched = Bitmap.createBitmap(stitchedSize, stitchedSize, Bitmap.Config.ARGB_8888)
         val stitchCanvas = Canvas(stitched)
-        for (row in -1..1) {
-            for (col in -1..1) {
-                val tileX = (centerX + col + tilesPerSide) % tilesPerSide
-                val tileY = (centerY + row).coerceIn(0, tilesPerSide - 1)
-                val tile = tileFor(MAP_ZOOM, tileX, tileY, onOmit)
-                if (tile == null) {
-                    stitched.recycle()
-                    val reason = omitReason ?: "tile fetch failed"
-                    Log.w(TAG, "Map omitted: $reason")
-                    return null
+
+        data class TileResult(val row: Int, val col: Int, val bitmap: Bitmap?)
+        val tileCoords = buildList {
+            for (row in -1..1) {
+                for (col in -1..1) {
+                    val tileX = (centerX + col + tilesPerSide) % tilesPerSide
+                    val tileY = (centerY + row).coerceIn(0, tilesPerSide - 1)
+                    add(TileResult(row, col, null) to (tileX to tileY))
                 }
-                stitchCanvas.drawBitmap(
-                    tile,
-                    (col + 1) * TILE_SIZE.toFloat(),
-                    (row + 1) * TILE_SIZE.toFloat(),
-                    null
-                )
             }
+        }
+
+        val tileResults = withTimeoutOrNull(MAP_TOTAL_TIMEOUT_MILLIS) {
+            coroutineScope {
+                tileCoords.map { (slot, xy) ->
+                    async {
+                        TileResult(slot.row, slot.col, tileFor(MAP_ZOOM, xy.first, xy.second, onOmit))
+                    }
+                }.awaitAll()
+            }
+        }
+
+        if (tileResults == null) {
+            stitched.recycle()
+            Log.w(TAG, "Map omitted: timeout after ${MAP_TOTAL_TIMEOUT_MILLIS}ms")
+            return null
+        }
+
+        for (result in tileResults) {
+            val tile = result.bitmap
+            if (tile == null) {
+                stitched.recycle()
+                val reason = omitReason.get() ?: "tile fetch failed"
+                Log.w(TAG, "Map omitted: $reason")
+                return null
+            }
+            stitchCanvas.drawBitmap(
+                tile,
+                (result.col + 1) * TILE_SIZE.toFloat(),
+                (result.row + 1) * TILE_SIZE.toFloat(),
+                null
+            )
         }
 
         val cropLeft = (TILE_SIZE + offsetX - MAP_THUMBNAIL_SIZE / 2.0)
@@ -473,6 +591,8 @@ class StampPhotoImagePostProcessor @Inject constructor(
                     }
                     else -> onOmit("HTTP status $status")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: UnknownHostException) {
                 onOmit("no network (${e.javaClass.simpleName})")
             } catch (e: IOException) {
@@ -482,7 +602,13 @@ class StampPhotoImagePostProcessor @Inject constructor(
             } finally {
                 connection?.disconnect()
             }
-            if (attempt < TILE_RETRIES - 1) delay(RETRY_DELAY_MILLIS)
+            if (attempt < TILE_RETRIES - 1) {
+                try {
+                    delay(RETRY_DELAY_MILLIS)
+                } catch (e: CancellationException) {
+                    throw e
+                }
+            }
         }
         return null
     }
@@ -584,26 +710,28 @@ class StampPhotoImagePostProcessor @Inject constructor(
         const val MAX_SCALE = 4f
         const val OUTER_MARGIN = 28f
         const val INNER_PADDING = 24f
-        const val MAP_SIZE = 170f
-        const val MAP_RADIUS = 16f
+        const val MAP_SIZE = 220f
+        const val MAP_RADIUS = 18f
         const val LINE_GAP = 10f
         const val BLOCK_GAP = 14f
-        const val CAPTION_GAP = 3f
-        const val TITLE_TEXT_SIZE = 34f
-        const val DETAIL_TEXT_SIZE = 24f
+        const val CAPTION_GAP = 4f
+        const val TITLE_TEXT_SIZE = 38f
+        const val DETAIL_TEXT_SIZE = 28f
+        const val ICON_GAP = 10f
         const val CARD_RADIUS = 22f
         const val CARD_ALPHA = 170
         const val CARD_BORDER_ALPHA = 55
         const val MAP_BORDER_ALPHA = 90
         const val LABEL_ALPHA = 190
         const val MAP_TIMEOUT_MILLIS = 4_000
+        const val MAP_TOTAL_TIMEOUT_MILLIS = 6_000L
         const val USER_AGENT = "JetpackCameraGpsStamp/1.0"
         const val EXIF_DATE_FORMAT = "yyyy:MM:dd HH:mm:ss"
         const val DISPLAY_DATE_FORMAT = "MMM d, yyyy • h:mm a z"
         const val MAP_ZOOM = 16
         const val TILE_SIZE = 256
         const val TILE_GRID_SIZE = 3
-        const val MAP_THUMBNAIL_SIZE = 240
+        const val MAP_THUMBNAIL_SIZE = 300
         const val TILE_RETRIES = 2
         const val RETRY_DELAY_MILLIS = 120L
         const val MAX_CACHED_TILES = 48

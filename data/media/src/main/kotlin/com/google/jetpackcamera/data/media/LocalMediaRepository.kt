@@ -44,9 +44,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -80,6 +82,7 @@ class LocalMediaRepository(
     private val ioCoroutineContext = ioCoroutineContext.minusKey(Job)
     private val repositoryScope = CoroutineScope(ioCoroutineContext + SupervisorJob())
     private val _currentMedia = MutableStateFlow<MediaDescriptor>(MediaDescriptor.None)
+    private val _mediaContentUpdates = MutableSharedFlow<Uri>(extraBufferCapacity = 8)
 
     private val cacheMutex = Mutex()
     private var cachedUri: Uri? = null
@@ -199,7 +202,9 @@ class LocalMediaRepository(
      *
      * @return The loaded [Media] object, or [Media.Error] if loading fails.
      */
-    override suspend fun load(mediaDescriptor: MediaDescriptor): Media {
+    override suspend fun load(mediaDescriptor: MediaDescriptor): Media = load(mediaDescriptor, null)
+
+    override suspend fun load(mediaDescriptor: MediaDescriptor, maxImageDimension: Int?): Media {
         return when (mediaDescriptor) {
             is MediaDescriptor.Content.Image -> {
                 // 💡 Check existence before loading
@@ -208,7 +213,7 @@ class LocalMediaRepository(
                 }
 
                 try {
-                    val bitmap = loadImage(mediaDescriptor.uri)
+                    val bitmap = loadImage(mediaDescriptor.uri, maxImageDimension)
                     bitmap?.let { Media.Image(bitmap) } ?: Media.Error
                 } catch (e: Exception) {
                     Media.Error
@@ -251,6 +256,12 @@ class LocalMediaRepository(
 
         // 3. Fallback for unexpected schemes
         return@withContext false
+    }
+
+    override fun mediaContentUpdates() = _mediaContentUpdates.asSharedFlow()
+
+    override fun notifyMediaContentUpdated(uri: Uri) {
+        _mediaContentUpdates.tryEmit(uri)
     }
 
     /**
@@ -547,30 +558,72 @@ class LocalMediaRepository(
      * Loads an image from bitmap
      */
     @Throws(IOException::class)
-    private suspend fun loadImage(uri: Uri): Bitmap? = withContext(ioCoroutineContext) {
-        try {
-            val loadedBitmap = when {
-                uri.scheme == ContentResolver.SCHEME_FILE -> {
-                    BitmapFactory.decodeFile(uri.path)
-                }
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                    // Android 10 (API 29) and above: Use ImageDecoder
-                    val source = ImageDecoder.createSource(context.contentResolver, uri)
-                    ImageDecoder.decodeBitmap(source)
-                }
-                else -> {
-                    // Android 9 (API 28) and below: Use BitmapFactory
-                    context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                        BitmapFactory.decodeStream(inputStream)
+    private suspend fun loadImage(uri: Uri, maxImageDimension: Int? = null): Bitmap? =
+        withContext(ioCoroutineContext) {
+            try {
+                val loadedBitmap = when {
+                    uri.scheme == ContentResolver.SCHEME_FILE -> {
+                        BitmapFactory.decodeFile(uri.path, bitmapDecodeOptions(uri, maxImageDimension))
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                        // Android 10 (API 29) and above: Use ImageDecoder with viewport-sized decode.
+                        val source = ImageDecoder.createSource(context.contentResolver, uri)
+                        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                            if (maxImageDimension != null) {
+                                val sample = inSampleSize(
+                                    info.size.width,
+                                    info.size.height,
+                                    maxImageDimension
+                                )
+                                decoder.setTargetSize(
+                                    (info.size.width / sample).coerceAtLeast(1),
+                                    (info.size.height / sample).coerceAtLeast(1)
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        // Android 9 (API 28) and below: Use BitmapFactory with sampled decode.
+                        context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                            BitmapFactory.decodeStream(
+                                inputStream,
+                                null,
+                                bitmapDecodeOptions(uri, maxImageDimension)
+                            )
+                        }
                     }
                 }
-            }
 
-            return@withContext loadedBitmap
-        } catch (e: Exception) {
-            Log.e(TAG, "Error loading image: ${e.message}", e)
-            throw e
+                return@withContext loadedBitmap
+            } catch (e: Exception) {
+                Log.e(TAG, "Error loading image: ${e.message}", e)
+                throw e
+            }
         }
+
+    private fun bitmapDecodeOptions(uri: Uri, maxImageDimension: Int?): BitmapFactory.Options {
+        if (maxImageDimension == null) return BitmapFactory.Options()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            BitmapFactory.decodeFile(uri.path, bounds)
+        } else {
+            context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                BitmapFactory.decodeStream(inputStream, null, bounds)
+            }
+        }
+        return BitmapFactory.Options().apply {
+            inSampleSize = inSampleSize(bounds.outWidth, bounds.outHeight, maxImageDimension)
+        }
+    }
+
+    private fun inSampleSize(srcWidth: Int, srcHeight: Int, maxDimension: Int): Int {
+        if (srcWidth <= 0 || srcHeight <= 0 || maxDimension <= 0) return 1
+        val largest = maxOf(srcWidth, srcHeight)
+        var sample = 1
+        while (largest / sample / 2 >= maxDimension) {
+            sample *= 2
+        }
+        return sample.coerceAtLeast(1)
     }
 
     /**

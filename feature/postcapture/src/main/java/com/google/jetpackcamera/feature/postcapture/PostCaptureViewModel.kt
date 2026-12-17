@@ -104,15 +104,66 @@ class PostCaptureViewModel @Inject constructor(
     }
 
     /**
+     * Bumped when in-place media bytes change (e.g. stamp post-process) so the viewer reloads.
+     */
+    private val mediaRefreshTick = MutableStateFlow(0L)
+
+    /**
+     * Small URI-keyed cache so swiping back to a recently viewed image is instant.
+     */
+    private val loadedMediaCache =
+        object : LinkedHashMap<String, Media>(8, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Media>?): Boolean {
+                return size > 6
+            }
+        }
+
+    /**
+     * Gallery pager fills the screen, so decode close to the viewport instead of allocating
+     * every photo at full camera resolution.
+     */
+    private val galleryMaxImageDimension: Int by lazy {
+        val metrics = context.resources.displayMetrics
+        maxOf(metrics.widthPixels, metrics.heightPixels).coerceIn(720, 2048)
+    }
+
+    @Synchronized
+    private fun cachedMedia(uri: String): Media? = loadedMediaCache[uri]
+
+    @Synchronized
+    private fun putCachedMedia(uri: String, media: Media) {
+        if (media is Media.Image || media is Media.Video) {
+            loadedMediaCache[uri] = media
+        }
+    }
+
+    @Synchronized
+    private fun clearCachedMedia(uri: String) {
+        loadedMediaCache.remove(uri)
+    }
+
+    private suspend fun loadMediaForDescriptor(mediaDescriptor: MediaDescriptor): Media {
+        val uri = (mediaDescriptor as? MediaDescriptor.Content)?.uri?.toString()
+        if (uri != null) {
+            cachedMedia(uri)?.let { return it }
+        }
+        val media = mediaRepository.load(mediaDescriptor, galleryMaxImageDimension)
+        if (uri != null && media !is Media.Error && media !is Media.None) {
+            putCachedMedia(uri, media)
+        }
+        return media
+    }
+
+    /**
      * This flow maps the latest [MediaRepository.currentMedia] and its loaded [Media] counterpart to a [Pair]
      *
      * - [Pair.first] - [MediaDescriptor]
      * - [Pair.second] - [Media]
      */
     private val loadedMediaFlow: StateFlow<Pair<MediaDescriptor, Media>> =
-        mediaRepository.currentMedia
+        combine(mediaRepository.currentMedia, mediaRefreshTick) { mediaDescriptor, _ -> mediaDescriptor }
             .filter { !isDeletingOrDeleted.get() }
-            .map { mediaDescriptor -> mediaDescriptor to mediaRepository.load(mediaDescriptor) }
+            .map { mediaDescriptor -> mediaDescriptor to loadMediaForDescriptor(mediaDescriptor) }
             .flowOn(Dispatchers.IO)
             .distinctUntilChanged()
             .onEach { (descriptor, media) ->
@@ -168,6 +219,16 @@ class PostCaptureViewModel @Inject constructor(
         viewModelScope.launch {
             refreshMediaList()
         }
+        viewModelScope.launch {
+            mediaRepository.mediaContentUpdates().collect { updatedUri ->
+                val current = _mediaList.value.getOrNull(_selectedIndex.value)?.uri
+                    ?: (mediaRepository.currentMedia.value as? MediaDescriptor.Content)?.uri
+                if (current == updatedUri) {
+                    clearCachedMedia(updatedUri.toString())
+                    mediaRefreshTick.update { it + 1 }
+                }
+            }
+        }
     }
 
     fun onMediaPageSelected(index: Int) {
@@ -185,6 +246,25 @@ class PostCaptureViewModel @Inject constructor(
     fun selectNextMedia() {
         viewModelScope.launch {
             selectMediaAt(_selectedIndex.value + 1)
+        }
+    }
+
+    private fun preloadNeighborsAround(index: Int) {
+        val list = _mediaList.value
+        val targets = listOf(index - 1, index + 1).mapNotNull { list.getOrNull(it) }
+        for (descriptor in targets) {
+            val uri = descriptor.uri.toString()
+            if (cachedMedia(uri) != null) continue
+            viewModelScope.launch(Dispatchers.IO) {
+                val media = try {
+                    mediaRepository.load(descriptor, galleryMaxImageDimension)
+                } catch (_: Exception) {
+                    Media.Error
+                }
+                if (media !is Media.Error && media !is Media.None) {
+                    putCachedMedia(uri, media)
+                }
+            }
         }
     }
 
@@ -225,6 +305,7 @@ class PostCaptureViewModel @Inject constructor(
                 mediaRepository.setCurrentMedia(selected)
             }
         }
+        preloadNeighborsAround(targetIndex)
     }
 
     private suspend fun selectMediaAt(index: Int) {
@@ -232,10 +313,14 @@ class PostCaptureViewModel @Inject constructor(
         if (list.isEmpty() || index !in list.indices) return
         if (index == _selectedIndex.value) {
             val current = mediaRepository.currentMedia.value as? MediaDescriptor.Content
-            if (current?.uri == list[index].uri) return
+            if (current?.uri == list[index].uri) {
+                preloadNeighborsAround(index)
+                return
+            }
         }
         _selectedIndex.value = index
         mediaRepository.setCurrentMedia(list[index])
+        preloadNeighborsAround(index)
     }
 
     private val currentMediaDescriptor: MediaDescriptor.Content?
