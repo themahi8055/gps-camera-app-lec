@@ -40,7 +40,9 @@ sealed interface PostCaptureUiState {
     data class Ready(
         val viewerUiState: MediaViewerUiState = MediaViewerUiState.Loading,
         val deleteButtonUiState: DeleteButtonUiState = DeleteButtonUiState.Unavailable,
-        val shareButtonUiState: ShareButtonUiState = ShareButtonUiState.Unavailable
+        val shareButtonUiState: ShareButtonUiState = ShareButtonUiState.Unavailable,
+        val mediaDescriptors: List<com.google.jetpackcamera.model.MediaDescriptor.Content> = emptyList(),
+        val selectedIndex: Int = 0
     ) : PostCaptureUiState
 
     companion object

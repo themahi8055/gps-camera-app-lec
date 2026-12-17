@@ -75,6 +75,12 @@ class FakeMediaRepository : MediaRepository {
         return loadHandler(mediaDescriptor)
     }
 
+    override suspend fun getAllCapturedMedia(): List<MediaDescriptor.Content> {
+        val current = _currentMedia.value as? MediaDescriptor.Content
+        val last = _lastCapturedMedia.value as? MediaDescriptor.Content
+        return listOfNotNull(current, last).distinctBy { it.uri }
+    }
+
     override suspend fun deleteMedia(mediaDescriptor: MediaDescriptor.Content): Boolean {
         val result = deleteMediaHandler(mediaDescriptor)
         if (result) {

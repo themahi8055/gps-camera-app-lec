@@ -82,8 +82,12 @@ class PostCaptureViewModel @Inject constructor(
     val uiEvents: ReceiveChannel<PostCaptureEvent> = _uiEvents
 
     private val isDeletingOrDeleted = AtomicBoolean(false)
+    private val isSwitchingMedia = AtomicBoolean(false)
 
     private var player: ExoPlayer? = null
+
+    private val _mediaList = MutableStateFlow<List<MediaDescriptor.Content>>(emptyList())
+    private val _selectedIndex = MutableStateFlow(0)
 
     private val playerState = MutableStateFlow<PlayerState>(PlayerState.Unavailable)
     private val playerListener = object : Player.Listener {
@@ -129,8 +133,10 @@ class PostCaptureViewModel @Inject constructor(
     val postCaptureUiState: StateFlow<PostCaptureUiState> =
         combine(
             loadedMediaFlow,
-            playerState.map { it is PlayerState.Available }.distinctUntilChanged()
-        ) { mediaPair, isPlayerAvailable ->
+            playerState.map { it is PlayerState.Available }.distinctUntilChanged(),
+            _mediaList,
+            _selectedIndex
+        ) { mediaPair, isPlayerAvailable, mediaList, selectedIndex ->
             PostCaptureUiState.Ready(
                 viewerUiState = MediaViewerUiState.from(
                     mediaPair.first,
@@ -139,13 +145,89 @@ class PostCaptureViewModel @Inject constructor(
                     isPlayerAvailable
                 ),
                 shareButtonUiState = ShareButtonUiState.from(mediaPair.first),
-                deleteButtonUiState = DeleteButtonUiState.from(mediaPair.first)
+                deleteButtonUiState = DeleteButtonUiState.from(mediaPair.first),
+                mediaDescriptors = mediaList,
+                selectedIndex = selectedIndex.coerceIn(0, (mediaList.size - 1).coerceAtLeast(0))
             )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = PostCaptureUiState.Loading
         )
+
+    init {
+        viewModelScope.launch {
+            refreshMediaList()
+        }
+    }
+
+    fun onMediaPageSelected(index: Int) {
+        viewModelScope.launch {
+            selectMediaAt(index)
+        }
+    }
+
+    fun selectPreviousMedia() {
+        viewModelScope.launch {
+            selectMediaAt(_selectedIndex.value - 1)
+        }
+    }
+
+    fun selectNextMedia() {
+        viewModelScope.launch {
+            selectMediaAt(_selectedIndex.value + 1)
+        }
+    }
+
+    private suspend fun refreshMediaList(preferred: MediaDescriptor? = null) {
+        val fromStore = try {
+            mediaRepository.getAllCapturedMedia()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to load media list", e)
+            emptyList()
+        }
+
+        val target = preferred ?: mediaRepository.currentMedia.value
+        val list = when (target) {
+            is MediaDescriptor.Content -> {
+                val exists = fromStore.any { it.uri == target.uri }
+                if (exists) fromStore else listOf(target) + fromStore
+            }
+            else -> fromStore
+        }
+        _mediaList.value = list
+
+        val targetIndex = when (target) {
+            is MediaDescriptor.Content -> list.indexOfFirst { it.uri == target.uri }
+            else -> -1
+        }.let { idx ->
+            when {
+                idx >= 0 -> idx
+                list.isNotEmpty() -> 0
+                else -> 0
+            }
+        }
+
+        _selectedIndex.value = targetIndex
+        if (list.isNotEmpty()) {
+            val selected = list[targetIndex]
+            val current = mediaRepository.currentMedia.value as? MediaDescriptor.Content
+            if (current?.uri != selected.uri) {
+                mediaRepository.setCurrentMedia(selected)
+            }
+        }
+    }
+
+    private suspend fun selectMediaAt(index: Int) {
+        val list = _mediaList.value
+        if (list.isEmpty() || index !in list.indices) return
+        if (index == _selectedIndex.value) {
+            val current = mediaRepository.currentMedia.value as? MediaDescriptor.Content
+            if (current?.uri == list[index].uri) return
+        }
+        _selectedIndex.value = index
+        mediaRepository.setCurrentMedia(list[index])
+    }
 
     private val currentMediaDescriptor: MediaDescriptor.Content?
         get() = (loadedMediaFlow.value.first as? MediaDescriptor.Content)

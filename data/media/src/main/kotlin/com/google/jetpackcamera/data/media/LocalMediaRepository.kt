@@ -615,6 +615,89 @@ class LocalMediaRepository(
             }
         }
 
+    override suspend fun getAllCapturedMedia(): List<MediaDescriptor.Content> {
+        val imageItems = withContext(ioCoroutineContext) {
+            queryAppSpecificMediaUris(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, isVideo = false)
+        }
+        val videoItems = withContext(ioCoroutineContext) {
+            queryAppSpecificMediaUris(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, isVideo = true)
+        }
+        val sorted = (imageItems + videoItems).sortedByDescending { it.dateAddedMillis }
+        return sorted.mapNotNull { item ->
+            val descriptor = if (item.isVideo) {
+                getVideoMediaDescriptor(item.uri)
+            } else {
+                getImageMediaDescriptor(item.uri)
+            }
+            descriptor as? MediaDescriptor.Content
+        }
+    }
+
+    private data class AppMediaEntry(
+        val uri: Uri,
+        val dateAddedMillis: Long,
+        val isVideo: Boolean
+    )
+
+    /**
+     * Queries the MediaStore for app-specific media entries in this app's camera directory.
+     */
+    private fun queryAppSpecificMediaUris(
+        collectionUri: Uri,
+        isVideo: Boolean
+    ): List<AppMediaEntry> {
+        val projection = mutableListOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DISPLAY_NAME
+        )
+
+        val selection: String
+        val selectionArgs: Array<String>
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            projection.add(MediaStore.MediaColumns.RELATIVE_PATH)
+            projection.add(MediaStore.MediaColumns.OWNER_PACKAGE_NAME)
+
+            selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND " +
+                "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?"
+            selectionArgs = arrayOf(
+                "${filePathGenerator.baseRelativePath}%",
+                context.packageName
+            )
+        } else {
+            selection = "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
+            selectionArgs = arrayOf("${filePathGenerator.prefix}%")
+        }
+
+        val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+        val entries = mutableListOf<AppMediaEntry>()
+
+        context.contentResolver.query(
+            collectionUri,
+            projection.toTypedArray(),
+            selection,
+            selectionArgs,
+            sortOrder
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            val dateAddedColumn = cursor.getColumnIndexOrThrow(
+                MediaStore.MediaColumns.DATE_ADDED
+            )
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idColumn)
+                val dateAdded = cursor.getLong(dateAddedColumn)
+                val uri = ContentUris.withAppendedId(collectionUri, id)
+                entries += AppMediaEntry(
+                    uri = uri,
+                    dateAddedMillis = dateAdded,
+                    isVideo = isVideo
+                )
+            }
+        }
+        return entries
+    }
+
     /**
      * This function queries the MediaStore for media files that belong to this app and are stored in
      * the standard camera directory. It returns the URI and date added for the most recently

@@ -17,11 +17,17 @@ package com.google.jetpackcamera.feature.postcapture
 
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
@@ -73,6 +79,7 @@ fun PostCaptureScreen(
         onSaveMedia = viewModel::saveCurrentMedia,
         onShareCurrentMedia = viewModel::onShareCurrentMedia,
         onLoadVideo = viewModel::loadCurrentVideo,
+        onPageSelected = viewModel::onMediaPageSelected,
         snackBarUiState = snackBarUiState,
         snackBarController = viewModel.snackBarController
     )
@@ -87,6 +94,7 @@ fun PostCaptureComponent(
     onShareCurrentMedia: () -> Unit,
     onDeleteMedia: (onSuccessCallback: () -> Unit) -> Unit,
     onLoadVideo: () -> Unit,
+    onPageSelected: (Int) -> Unit = {},
     snackBarUiState: SnackBarUiState = SnackBarUiState.Disabled,
     snackBarController: SnackBarController? = null
 ) {
@@ -101,12 +109,60 @@ fun PostCaptureComponent(
 
         is PostCaptureUiState.Ready -> {
             PostCaptureLayout(
-                mediaSurface = {
-                    MediaViewer(
-                        modifier = it,
-                        onLoadVideo = onLoadVideo,
-                        uiState = uiState.viewerUiState
-                    )
+                mediaSurface = { mediaModifier ->
+                    if (uiState.mediaDescriptors.isNotEmpty()) {
+                        val safeIndex = uiState.selectedIndex
+                            .coerceIn(0, uiState.mediaDescriptors.lastIndex)
+                        val pagerState = rememberPagerState(initialPage = safeIndex) {
+                            uiState.mediaDescriptors.size
+                        }
+                        LaunchedEffect(safeIndex, uiState.mediaDescriptors.size) {
+                            if (pagerState.currentPage != safeIndex) {
+                                pagerState.scrollToPage(safeIndex)
+                            }
+                        }
+                        LaunchedEffect(pagerState.settledPage) {
+                            if (pagerState.settledPage != safeIndex) {
+                                onPageSelected(pagerState.settledPage)
+                            }
+                        }
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = mediaModifier,
+                            key = { page -> uiState.mediaDescriptors[page].uri.toString() }
+                        ) { page ->
+                            if (page == safeIndex) {
+                                MediaViewer(
+                                    modifier = Modifier.fillMaxSize(),
+                                    onLoadVideo = onLoadVideo,
+                                    uiState = uiState.viewerUiState
+                                )
+                            } else {
+                                val descriptor = uiState.mediaDescriptors[page]
+                                val thumbnail = descriptor.thumbnail
+                                if (thumbnail != null) {
+                                    Image(
+                                        bitmap = thumbnail.asImageBitmap(),
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                } else {
+                                    MediaViewer(
+                                        modifier = Modifier.fillMaxSize(),
+                                        onLoadVideo = {},
+                                        uiState = MediaViewerUiState.Loading
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        MediaViewer(
+                            modifier = mediaModifier,
+                            onLoadVideo = onLoadVideo,
+                            uiState = uiState.viewerUiState
+                        )
+                    }
                 },
                 exitButton = {
                     ExitPostCaptureButton(

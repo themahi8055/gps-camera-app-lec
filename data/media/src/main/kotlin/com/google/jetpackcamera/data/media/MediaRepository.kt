@@ -62,4 +62,9 @@ interface MediaRepository {
         outputFilename: String?
     ): Uri?
     suspend fun load(mediaDescriptor: MediaDescriptor): Media
+
+    /**
+     * Returns app-captured media, newest first.
+     */
+    suspend fun getAllCapturedMedia(): List<MediaDescriptor.Content>
 }
