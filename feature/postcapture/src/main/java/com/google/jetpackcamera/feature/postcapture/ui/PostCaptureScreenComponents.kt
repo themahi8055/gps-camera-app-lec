@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asImageBitmap
@@ -79,8 +80,9 @@ fun MediaViewer(
 
 @Composable
 fun ImageFromBitmap(modifier: Modifier, bitmap: Bitmap) {
+    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     Image(
-        bitmap = bitmap.asImageBitmap(),
+        bitmap = imageBitmap,
         contentDescription = stringResource(R.string.post_capture_image_description),
         modifier = modifier.testTag(VIEWER_POST_CAPTURE_IMAGE)
     )

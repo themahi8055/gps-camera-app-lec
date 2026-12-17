@@ -43,6 +43,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +53,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -111,8 +113,14 @@ class PostCaptureViewModel @Inject constructor(
         mediaRepository.currentMedia
             .filter { !isDeletingOrDeleted.get() }
             .map { mediaDescriptor -> mediaDescriptor to mediaRepository.load(mediaDescriptor) }
+            .flowOn(Dispatchers.IO)
             .distinctUntilChanged()
-            .onEach { (_, media) ->
+            .onEach { (descriptor, media) ->
+                // Stale results can arrive after a fast pager swipe. Only the selected page may
+                // own the player; ignore stale video results so they cannot initialize playback.
+                val selectedUri = _mediaList.value.getOrNull(_selectedIndex.value)?.uri
+                val loadedUri = (descriptor as? MediaDescriptor.Content)?.uri
+                if (selectedUri != null && loadedUri != selectedUri) return@onEach
                 when {
                     media is Media.Video -> {
                         if (player == null) {
@@ -146,6 +154,7 @@ class PostCaptureViewModel @Inject constructor(
                 ),
                 shareButtonUiState = ShareButtonUiState.from(mediaPair.first),
                 deleteButtonUiState = DeleteButtonUiState.from(mediaPair.first),
+                loadedMediaUri = (mediaPair.first as? MediaDescriptor.Content)?.uri?.toString(),
                 mediaDescriptors = mediaList,
                 selectedIndex = selectedIndex.coerceIn(0, (mediaList.size - 1).coerceAtLeast(0))
             )

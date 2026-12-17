@@ -23,6 +23,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -131,18 +132,25 @@ fun PostCaptureComponent(
                             modifier = mediaModifier,
                             key = { page -> uiState.mediaDescriptors[page].uri.toString() }
                         ) { page ->
-                            if (page == safeIndex) {
+                            val descriptor = uiState.mediaDescriptors[page]
+                            val isLoadedForPage =
+                                uiState.loadedMediaUri == descriptor.uri.toString()
+                            if (page == safeIndex && isLoadedForPage) {
                                 MediaViewer(
                                     modifier = Modifier.fillMaxSize(),
                                     onLoadVideo = onLoadVideo,
                                     uiState = uiState.viewerUiState
                                 )
                             } else {
-                                val descriptor = uiState.mediaDescriptors[page]
+                                // Show the already-cached thumbnail while the full bitmap is
+                                // decoded off the main thread, including for the selected page.
                                 val thumbnail = descriptor.thumbnail
                                 if (thumbnail != null) {
+                                    val imageBitmap = remember(thumbnail) {
+                                        thumbnail.asImageBitmap()
+                                    }
                                     Image(
-                                        bitmap = thumbnail.asImageBitmap(),
+                                        bitmap = imageBitmap,
                                         contentDescription = null,
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Fit

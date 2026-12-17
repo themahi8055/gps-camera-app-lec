@@ -35,12 +35,14 @@ sealed interface PostCaptureUiState {
      *   video.
      * @param deleteButtonUiState The UI state for the delete button.
      * @param shareButtonUiState The UI state for the share button.
+     * @param loadedMediaUri Uri of the media currently decoded and ready for the viewer.
      * @param snackBarUiState The UI state for displaying snack-bar messages.
      */
     data class Ready(
         val viewerUiState: MediaViewerUiState = MediaViewerUiState.Loading,
         val deleteButtonUiState: DeleteButtonUiState = DeleteButtonUiState.Unavailable,
         val shareButtonUiState: ShareButtonUiState = ShareButtonUiState.Unavailable,
+        val loadedMediaUri: String? = null,
         val mediaDescriptors: List<com.google.jetpackcamera.model.MediaDescriptor.Content> = emptyList(),
         val selectedIndex: Int = 0
     ) : PostCaptureUiState
