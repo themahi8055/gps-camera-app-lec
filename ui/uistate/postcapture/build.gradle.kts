@@ -52,6 +52,7 @@ android {
 
 dependencies {
     implementation(project(":ui:uistate"))
+    implementation(project(":core:model"))
     implementation(libs.androidx.media3.exoplayer)
 
 
