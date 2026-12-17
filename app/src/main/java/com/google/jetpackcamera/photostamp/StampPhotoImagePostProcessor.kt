@@ -337,14 +337,16 @@ class StampPhotoImagePostProcessor @Inject constructor(
         SimpleDateFormat(DISPLAY_DATE_FORMAT, Locale.getDefault()).format(System.currentTimeMillis())
 
     @Suppress("DEPRECATION")
-    private fun addressFor(lat: Double, lon: Double): String? = try {
-        if (!Geocoder.isPresent()) return null
-        val geocoder = Geocoder(context, Locale.getDefault())
-        val addresses: List<Address>? = geocoder.getFromLocation(lat, lon, 1)
-        val line = addresses?.firstOrNull()?.getAddressLine(0)?.trim().orEmpty()
-        line.takeIf { it.isNotBlank() }
-    } catch (_: Exception) {
-        null
+    private fun addressFor(lat: Double, lon: Double): String? {
+        return try {
+            if (!Geocoder.isPresent()) return null
+            val geocoder = Geocoder(context, Locale.getDefault())
+            val addresses: List<Address>? = geocoder.getFromLocation(lat, lon, 1)
+            val line = addresses?.firstOrNull()?.getAddressLine(0)?.trim().orEmpty()
+            line.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun mapFor(lat: Double, lon: Double): Bitmap? {
